@@ -119,6 +119,7 @@ abbr -S cl='VISUAL="nvim" claude'
 alias vim='nvim'
 abbr -S lvim='NVIM_APPNAME=nvim-lazy nvim'
 abbr -S lg='lazygit'
+abbr -S tig='lazygit'
 if [[ -n ${EDITOR} ]]; then
     alias vim=${EDITOR}
     alias nvim=${EDITOR}
