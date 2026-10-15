@@ -22,6 +22,21 @@ function _get_prompt_pwd() {
         echo $current | perl -pe "s:^$GHQ_ROOT\/:󰊢 :"
         return
     fi
+    # ~/Documents/project-XXX/XXX-worker → ⚙️XXX-worker
+    if [[ "$current" =~ ^~/Documents/project-[^/]+/[^/]+-worker ]]; then
+        echo $current | perl -pe 's:^~/Documents/project-[^/]+/([^/]+-worker):⚙️$1:'
+        return
+    fi
+    # ~/Documents → 📄
+    if [[ "$current" =~ ^~/Documents ]]; then
+        echo $current | perl -pe 's:^~/Documents:📄:'
+        return
+    fi
+    # ~/Downloads → DL
+    if [[ "$current" =~ ^~/Downloads ]]; then
+        echo $current | perl -pe 's:^~/Downloads:DL:'
+        return
+    fi
     echo $current | sed -e "s:^~::"
     # if [ "$current" = "~" ]; then
     #     echo $current
@@ -37,7 +52,13 @@ function _get_prompt_user() {
     if git rev-parse --git-dir &>/dev/null; then
         local name=$(git config user.name 2>/dev/null)
         local email=$(git config user.email 2>/dev/null)
-        echo "%B%{$fg[yellow]%} ${name}(${email})%{$reset_color%} "
+        local mail
+        if [[ "$email" == "yamawaki@wonderpla.net" ]]; then
+            mail="✉️yamawaki"
+        else
+            mail="✉️${email:0:4}"
+        fi
+        echo "%B%{$fg[yellow]%} ${name}(${mail})%{$reset_color%} "
     else
         echo "%B%(!.%{$fg[red]%}.%{$fg[green]%}) %n%{$reset_color%} "
     fi
@@ -46,7 +67,9 @@ function _get_prompt_user() {
 ## ZSH_THEME="bira"のプロンプト調整
 ##  biraテーマが読み込まれた後でないと設定が戻ってしまうため、
 ##  source $ZSH/oh-my-zsh.shの後に設定すること
-local date="%{$reset_color%}%D{%Y/%m/%d} %* "
+# submoduleの変更（チェックアウト先コミットの差分含む）をdirty判定から除外する
+GIT_STATUS_IGNORE_SUBMODULES=all
+local date="%{$reset_color%}%D{%y/%m/%d} %* "
 local user='`_get_prompt_user`'
 local current_dir=$'%{$fg[blue]%}`_get_prompt_pwd`%{$reset_color%} '
 ZSH_THEME_GIT_PROMPT_PREFIX="%{$fg[green]%}"
@@ -62,6 +85,8 @@ ZSH_THEME_GIT_PROMPT_CLEAN="%{$fg[green]%}"
 # 󰊢 github.com/
 PROMPT="╭─${conda_prompt}${date}${user}${current_dir}${rvm_ruby}${vcs_branch}${venv_prompt}${kube_prompt}
 ╰─%B${user_symbol}%b "
+# 正常終了は緑の :) 、異常終了は赤の「終了コード ;(」を右プロンプトに表示
+RPROMPT="%(?.%{$fg[green]%}:)%{$reset_color%}.%{$fg[red]%}%? ;(%{$reset_color%})"
 
 # Mac固有の設定
 if [ "$(uname)" = "Darwin" ]; then
@@ -105,6 +130,15 @@ function my-source-file-selection() {
     fi
 }
 
+function wcd() {
+    local dir
+    dir=$(git worktree list |
+        fzf --height 40% --reverse --prompt='worktree> ' \
+            --preview 'git -C {1} log --oneline -10 --color=always' |
+        awk '{print $1}')
+    [[ -n "$dir" ]] && cd "$dir"
+}
+
 alias Tmux='if tmux has-session -t 0 2>/dev/null; then tmux attach -t 0; else tmux new -s 0; fi'
 
 function remote-list() {
@@ -116,10 +150,50 @@ function remote-list() {
 }
 
 abbr -S cl='VISUAL="nvim" claude'
+abbr -S cl-o='VISUAL="nvim" claude --model opus'
+abbr -S cl-s='VISUAL="nvim" claude --model sonnet'
 alias vim='nvim'
+alias :q='exit'
 abbr -S lvim='NVIM_APPNAME=nvim-lazy nvim'
 abbr -S lg='lazygit'
 abbr -S tig='lazygit'
+abbr -S lt1='tree -L 1'
+abbr -S lt2='tree -L 2'
+alias ghqp='GHQ_ROOT=$HOME/Documents/personal/repositories/src ghq get'
+
+# ghq get を owner で振り分ける
+#   Wonderplanet / YHiroyuki → work root (github.com)
+#   それ以外                 → personal root (SSH Host別名 github.com.private)
+# get 以外のサブコマンドや github 以外のホストはそのまま ghq に渡す
+function ghq() {
+    if [[ "$1" != "get" ]]; then
+        command ghq "$@"
+        return
+    fi
+    local -a flags
+    local target arg
+    for arg in "${@:2}"; do
+        if [[ "$arg" == -* ]]; then flags+=("$arg"); else target="$arg"; fi
+    done
+    # owner/repo の形か github.com(.private) の URL 以外は対象外
+    local rest="${target#ssh://}"
+    rest="${rest#https://}"; rest="${rest#http://}"; rest="${rest#git@}"
+    if [[ "$rest" =~ '^github\.com(\.private)?[:/]' ]]; then
+        rest="${rest#*[:/]}"
+    elif [[ ! "$rest" =~ '^[^/:@.]+/[^/:@]+$' ]]; then
+        command ghq "$@"
+        return
+    fi
+    local owner="${rest%%/*}" repo="${rest#*/}"
+    repo="${repo%.git}"; repo="${repo%%/*}"
+    case "${owner:l}" in
+        wonderplanet|yhiroyuki)
+            command ghq get "${flags[@]}" "git@github.com:${owner}/${repo}.git" ;;
+        *)
+            GHQ_ROOT="$HOME/Documents/personal/repositories/src" \
+                command ghq get "${flags[@]}" "git@github.com.private:${owner}/${repo}.git" ;;
+    esac
+}
 if [[ -n ${EDITOR} ]]; then
     alias vim=${EDITOR}
     alias nvim=${EDITOR}
