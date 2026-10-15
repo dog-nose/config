@@ -149,6 +149,29 @@ function remote-list() {
     fi
 }
 
+# 個人用Claude Code(CLAUDE_CONFIG_DIR=~/.claude-personal)は work 配下で起動させない
+# 会社支給の claude(設定は ~/.claude)は対象外。シンボリックリンクも解決して判定
+# cmux が最初のプロンプト直前に claude 関数を上書きするため、実行直前(preexec)に包み直す
+_claude_work_guard() {
+    local work_dir="$HOME/Documents/work"
+    if [[ "${CLAUDE_CONFIG_DIR:A}" == "${HOME:A}/.claude-personal" && "${PWD:A}/" == "${work_dir:A}/"* ]]; then
+        print -u2 "claude: 個人用アカウントは $work_dir 配下では起動できません"
+        return 1
+    fi
+}
+_claude_install_guard() {
+    [[ "${functions[claude]}" == *_claude_work_guard* ]] && return 0
+    if (( $+functions[claude] )); then
+        functions[_claude_orig]="${functions[claude]}"
+    else
+        _claude_orig() { command claude "$@"; }
+    fi
+    claude() { _claude_work_guard || return 1; _claude_orig "$@"; }
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _claude_install_guard
+_claude_install_guard
+
 abbr -S cl='VISUAL="nvim" claude'
 abbr -S cl-o='VISUAL="nvim" claude --model opus'
 abbr -S cl-s='VISUAL="nvim" claude --model sonnet'
