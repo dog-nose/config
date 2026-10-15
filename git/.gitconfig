@@ -1,7 +1,12 @@
 [include]
     path = ~/.config/git/local.gitconfig
 [ghq]
-    root = ~/Repositories/src/
+    root = ~/Documents/work/repositories/src
+    root = ~/Documents/personal/repositories/src
+[includeIf "gitdir:~/Documents/work/repositories/src/"]
+    path = ~/.config/git/work.gitconfig
+[includeIf "gitdir:~/Documents/personal/repositories/src/"]
+    path = ~/.config/git/personal.gitconfig
 [alias]
     br = branch
     co = checkout
