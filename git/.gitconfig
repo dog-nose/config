@@ -3,9 +3,9 @@
 [ghq]
     root = ~/Documents/work/repositories/src
     root = ~/Documents/personal/repositories/src
-[includeIf "gitdir:~/Documents/work/repositories/src/"]
+[includeIf "gitdir:~/Documents/work/"]
     path = ~/.config/git/work.gitconfig
-[includeIf "gitdir:~/Documents/personal/repositories/src/"]
+[includeIf "gitdir:~/Documents/personal/"]
     path = ~/.config/git/personal.gitconfig
 [alias]
     br = branch
