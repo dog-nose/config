@@ -70,6 +70,7 @@ function M.refresh()
 	S.entries = git.changed_files(S.root, S.base.ref)
 	tree().render()
 	diffview().reload()
+	require(root_name .. ".comments").revalidate_all()
 end
 
 local function search_parent(S)
@@ -102,8 +103,17 @@ function M.open()
 		return notify("git リポジトリではありません", vim.log.levels.ERROR)
 	end
 	local S = state.new(root)
-	state.orphans = {}
 	diffview().create_layout()
+	if #state.orphans > 0 then
+		-- 確認なしに閉じられたときの退避分を復元 (位置は再検証される)
+		S.comments = state.orphans
+		S.next_id = #S.comments + 1
+		for i, c in ipairs(S.comments) do
+			c.id = i
+		end
+		state.orphans = {}
+		notify(("前回のコメント %d 件を復元しました"):format(#S.comments))
+	end
 	M.refresh()
 	if not git.is_dirty(root) then
 		-- 未コミットの変更がなければ最も近い親ブランチを非同期に探す (結果が出るまでは HEAD)
@@ -118,14 +128,15 @@ function M.open()
 			end
 		end,
 	})
-	-- :q / :tabclose などで閉じる場合もコメントが残っていれば確認する (拒否時はエラーで中断)
+	-- :q / :qall でも、コメントが残っていれば確認する (拒否時はエラーで中断)。
+	-- ペインを 1 つ閉じるとレイアウトが崩れてセッション終了になるため、ペイン数に関わらず確認する
 	vim.api.nvim_create_autocmd("QuitPre", {
 		group = aug,
 		callback = function()
 			if state.get() ~= S or vim.api.nvim_get_current_tabpage() ~= S.tab then
 				return
 			end
-			if #S.comments > 0 and #vim.api.nvim_tabpage_list_wins(S.tab) == 1 then
+			if #S.comments > 0 then
 				local ok = vim.fn.confirm(("コメントが %d 件あります。破棄して閉じますか?"):format(#S.comments), "&Yes\n&No", 2)
 				if ok ~= 1 then
 					error("diff-review: コメントが残っているため中断しました", 0)

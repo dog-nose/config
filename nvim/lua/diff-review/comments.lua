@@ -91,9 +91,8 @@ end
 
 --- 差分の再計算後でもコメントが元のコードを指すよう、位置を検証・補正する。
 --- 同じ範囲にコードが無ければ同一内容の箇所を探し、見つからなければ stale にする。
-local function revalidate(S, c, buf)
+local function revalidate(c, lines)
 	local block = vim.split(c.code, "\n", { plain = true })
-	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local function matches_at(start)
 		for i, l in ipairs(block) do
 			if lines[start + i - 1] ~= l then
@@ -123,19 +122,36 @@ local function revalidate(S, c, buf)
 	end
 end
 
+--- 全コメントを現在の base / 作業ツリーの内容で検証する (表示していないファイルも含む)。
+function M.revalidate_all()
+	local S = state.get()
+	if not S then
+		return
+	end
+	local git = require(root_name .. ".git")
+	local cache = {}
+	for _, c in ipairs(S.comments) do
+		local key = c.side .. "\0" .. c.path
+		if not cache[key] then
+			local buf = c.side == "base" and S.left_buf or S.right_buf
+			if S.current and c.path == path_of(S, c.side) and buf and vim.api.nvim_buf_is_valid(buf) then
+				cache[key] = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+			elseif c.side == "base" then
+				cache[key] = git.file_at(S.root, S.base.ref, c.path)
+			else
+				cache[key] = git.worktree_file(S.root, c.path)
+			end
+		end
+		revalidate(c, cache[key])
+	end
+end
+
 function M.render_marks()
 	local S = state.get()
 	if not S then
 		return
 	end
-	if S.current then
-		for _, c in ipairs(S.comments) do
-			local buf = c.side == "base" and S.left_buf or S.right_buf
-			if c.path == path_of(S, c.side) and vim.api.nvim_buf_is_valid(buf) then
-				revalidate(S, c, buf)
-			end
-		end
-	end
+	M.revalidate_all()
 	for _, b in ipairs({ S.left_buf, S.right_buf }) do
 		if b and vim.api.nvim_buf_is_valid(b) then
 			vim.api.nvim_buf_clear_namespace(b, ns, 0, -1)
@@ -288,7 +304,7 @@ end
 --- コメント一覧を開く (レビュータブ下部)。
 function M.open_list()
 	local S = state.get()
-	if not S then
+	if not S or not require(root_name .. ".review").is_open() then
 		vim.notify("レビューが開かれていません", vim.log.levels.WARN)
 		return
 	end
