@@ -29,6 +29,7 @@ M.defaults = {
 		diff = {
 			comment = "<CR>",
 			close = "q",
+			tree = "<C-S-e>", -- ツリーへ戻る (要 kitty keyboard protocol 対応ターミナル。ghostty は対応)
 		},
 		input = {
 			submit = "<CR>",

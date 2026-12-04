@@ -54,6 +54,11 @@ function M.create_layout()
 	if vim.api.nvim_buf_is_valid(initial) then
 		pcall(vim.api.nvim_buf_delete, initial, { force = true })
 	end
+	-- タブ名に出るバッファ名 (コマンド名にそろえる。同名は使えないので左右は括弧付き)
+	local label = cfg.command
+	pcall(vim.api.nvim_buf_set_name, S.tree_buf, label)
+	pcall(vim.api.nvim_buf_set_name, S.left_buf, label .. " (base)")
+	pcall(vim.api.nvim_buf_set_name, S.right_buf, label .. " (worktree)")
 	vim.bo[S.tree_buf].filetype = "diff-review-tree"
 	vim.bo[S.left_buf].modifiable = false
 	vim.bo[S.right_buf].modifiable = false
@@ -67,6 +72,8 @@ function M.create_layout()
 	vim.wo[tw].cursorline = true
 	vim.wo[tw].winfixwidth = true
 	vim.api.nvim_win_set_width(tw, cfg.get().tree_width)
+	-- ツリー幅は固定し、残りを左右の差分で均等に分ける
+	vim.cmd("wincmd =")
 
 	for _, w in ipairs({ S.left_win, S.right_win }) do
 		vim.wo[w].number = true
@@ -84,6 +91,45 @@ function M.create_layout()
 	end
 	require(root_name .. ".tree").attach_keys(S.tree_buf)
 	vim.api.nvim_set_current_win(S.tree_win)
+	M.guard_floats(S)
+end
+
+--- 新しく作られたフロート (cmdline ポップアップ等) は作成元ウィンドウのオプションを引き継ぐ。
+--- 差分ウィンドウ由来の diff / winhighlight / winbar が漏れて崩れるので、他プラグインのフロートも含めて戻す。
+function M.guard_floats(S)
+	local aug = vim.api.nvim_create_augroup(cfg.name .. "-float-guard", { clear = true })
+	local function fix()
+		if state.get() ~= S then
+			return
+		end
+		for _, w in ipairs(vim.api.nvim_tabpage_list_wins(S.tab)) do
+			if w ~= S.left_win and w ~= S.right_win and w ~= S.tree_win then
+				local wo = vim.wo[w]
+				if wo.diff or wo.winhighlight:find("DiffReview", 1, true) or wo.winbar:find("WORKTREE", 1, true) then
+					wo.diff = false
+					wo.scrollbind = false
+					wo.cursorbind = false
+					wo.winhighlight = ""
+					wo.winbar = ""
+				end
+			end
+		end
+	end
+	vim.api.nvim_create_autocmd({ "WinNew", "WinEnter", "CmdlineEnter" }, {
+		group = aug,
+		callback = function()
+			fix()
+			vim.schedule(fix) -- 作成直後はオプションがまだ確定していないことがある
+		end,
+	})
+	vim.api.nvim_create_autocmd("VimResized", {
+		group = aug,
+		callback = function()
+			if state.get() == S and vim.api.nvim_get_current_tabpage() == S.tab then
+				vim.cmd("wincmd =")
+			end
+		end,
+	})
 end
 
 local function set_lines(buf, lines, path)

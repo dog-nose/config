@@ -230,6 +230,14 @@ function M.attach_keys(buf)
 			require(root_name .. ".review").close()
 		end, { buffer = buf, nowait = true, desc = "diff-review: 閉じる" })
 	end
+	if k.tree and k.tree ~= "" then
+		vim.keymap.set("n", k.tree, function()
+			local S = state.get()
+			if S and S.tree_win and vim.api.nvim_win_is_valid(S.tree_win) then
+				vim.api.nvim_set_current_win(S.tree_win)
+			end
+		end, { buffer = buf, nowait = true, desc = "diff-review: ツリーへ戻る" })
+	end
 end
 
 -- 一覧バッファ ---------------------------------------------------------------
