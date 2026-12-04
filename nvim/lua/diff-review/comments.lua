@@ -52,7 +52,19 @@ function M.input(opts)
 		title = " " .. (opts.title or "コメント") .. string.format(" (%s 確定 / %s 改行 / %s 取消) ", k.submit, k.newline, k.cancel),
 		title_pos = "left",
 	})
-	vim.wo[win].wrap = true
+	-- フロートは開いた元の差分ウィンドウのオプションを引き継ぐので、差分関連を明示的に切る
+	local wo = vim.wo[win]
+	wo.diff = false
+	wo.scrollbind = false
+	wo.cursorbind = false
+	wo.foldenable = false
+	wo.winhighlight = ""
+	wo.winbar = ""
+	wo.list = false
+	wo.number = false
+	wo.relativenumber = false
+	wo.signcolumn = "no"
+	wo.wrap = true
 	local closed = false
 	local function close()
 		if closed then
