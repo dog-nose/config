@@ -14,17 +14,25 @@ function M.setup_highlights()
 		def.default = nil
 		vim.api.nvim_set_hl(0, name, def)
 	end
-	-- 行全体の背景は無効化 (winhighlight で DiffAdd/Delete/Change をこれに差し替える)
-	vim.api.nvim_set_hl(0, "DiffReviewNone", { fg = "NONE", bg = "NONE" })
 	hl("DiffReviewSignAdd", c.sign_add)
 	hl("DiffReviewSignDelete", c.sign_delete)
 	hl("DiffReviewTextLeft", c.text_left)
 	hl("DiffReviewTextRight", c.text_right)
 	hl("DiffReviewComment", c.comment)
 	hl("DiffReviewChecked", c.checked)
-end
 
-local WINHL = "DiffAdd:DiffReviewNone,DiffDelete:DiffReviewNone,DiffChange:DiffReviewNone,DiffText:"
+	-- 差分ウィンドウだけ DiffAdd/Delete/Change の背景を消し、DiffText を左右で色分けする。
+	-- winhighlight はフロートなど新規ウィンドウに引き継がれて他プラグイン (noice 等) を壊すため、
+	-- ウィンドウ単位の highlight namespace を使う。
+	local none = { fg = "NONE", bg = "NONE" }
+	for side, text in pairs({ left = c.text_left, right = c.text_right }) do
+		local ns_id = vim.api.nvim_create_namespace(cfg.name .. "-hl-" .. side)
+		vim.api.nvim_set_hl(ns_id, "DiffAdd", none)
+		vim.api.nvim_set_hl(ns_id, "DiffDelete", none)
+		vim.api.nvim_set_hl(ns_id, "DiffChange", none)
+		vim.api.nvim_set_hl(ns_id, "DiffText", vim.tbl_extend("force", { fg = "NONE" }, text))
+	end
+end
 
 local function scratch()
 	local buf = vim.api.nvim_create_buf(false, true)
@@ -82,8 +90,8 @@ function M.create_layout()
 		vim.wo[w].wrap = false
 		vim.wo[w].foldenable = true
 	end
-	vim.wo[S.left_win].winhighlight = WINHL .. "DiffReviewTextLeft"
-	vim.wo[S.right_win].winhighlight = WINHL .. "DiffReviewTextRight"
+	vim.api.nvim_win_set_hl_ns(S.left_win, vim.api.nvim_create_namespace(cfg.name .. "-hl-left"))
+	vim.api.nvim_win_set_hl_ns(S.right_win, vim.api.nvim_create_namespace(cfg.name .. "-hl-right"))
 
 	local comments = require(root_name .. ".comments")
 	for _, b in ipairs({ S.left_buf, S.right_buf }) do
@@ -95,7 +103,7 @@ function M.create_layout()
 end
 
 --- 新しく作られたフロート (cmdline ポップアップ等) は作成元ウィンドウのオプションを引き継ぐ。
---- 差分ウィンドウ由来の diff / winhighlight / winbar が漏れて崩れるので、他プラグインのフロートも含めて戻す。
+--- 差分ウィンドウ由来の diff / winbar が漏れて崩れるので、他プラグインのフロートも含めて戻す。
 function M.guard_floats(S)
 	local aug = vim.api.nvim_create_augroup(cfg.name .. "-float-guard", { clear = true })
 	local function fix()
@@ -105,11 +113,10 @@ function M.guard_floats(S)
 		for _, w in ipairs(vim.api.nvim_tabpage_list_wins(S.tab)) do
 			if w ~= S.left_win and w ~= S.right_win and w ~= S.tree_win then
 				local wo = vim.wo[w]
-				if wo.diff or wo.winhighlight:find("DiffReview", 1, true) or wo.winbar:find("WORKTREE", 1, true) then
+				if wo.diff or wo.winbar:find("WORKTREE", 1, true) or wo.winbar:find("BASE ", 1, true) then
 					wo.diff = false
 					wo.scrollbind = false
 					wo.cursorbind = false
-					wo.winhighlight = ""
 					wo.winbar = ""
 				end
 			end
