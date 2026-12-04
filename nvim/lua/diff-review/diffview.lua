@@ -205,7 +205,9 @@ function M.show(entry)
 	local right = entry.status == "D" and {} or git.worktree_file(S.root, entry.path)
 
 	for _, w in ipairs({ S.left_win, S.right_win }) do
-		vim.wo[w].diff = false
+		vim.api.nvim_win_call(w, function()
+			vim.cmd("diffoff")
+		end)
 	end
 	S.left_empty, S.right_empty = #left == 0, #right == 0
 	set_lines(S.left_buf, left, old)
@@ -213,7 +215,8 @@ function M.show(entry)
 	for _, w in ipairs({ S.left_win, S.right_win }) do
 		vim.api.nvim_win_call(w, function()
 			vim.cmd("normal! gg")
-			vim.wo.diff = true
+			-- diff を直接 on にするだけでは scrollbind / cursorbind が付かず追従しない
+			vim.cmd("diffthis")
 		end)
 	end
 	vim.wo[S.left_win].winbar = ("%%#Comment# BASE %s: %s"):format(S.base.label, old)
