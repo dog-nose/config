@@ -89,10 +89,52 @@ local function add(S, c)
 	S.comments[#S.comments + 1] = c
 end
 
+--- 差分の再計算後でもコメントが元のコードを指すよう、位置を検証・補正する。
+--- 同じ範囲にコードが無ければ同一内容の箇所を探し、見つからなければ stale にする。
+local function revalidate(S, c, buf)
+	local block = vim.split(c.code, "\n", { plain = true })
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local function matches_at(start)
+		for i, l in ipairs(block) do
+			if lines[start + i - 1] ~= l then
+				return false
+			end
+		end
+		return true
+	end
+	if matches_at(c.start_line) then
+		c.stale = false
+		return
+	end
+	local found
+	for start = 1, #lines - #block + 1 do
+		if matches_at(start) then
+			if found then
+				found = nil -- 複数候補は曖昧なので補正しない
+				break
+			end
+			found = start
+		end
+	end
+	if found then
+		c.start_line, c.end_line, c.stale = found, found + #block - 1, false
+	else
+		c.stale = true
+	end
+end
+
 function M.render_marks()
 	local S = state.get()
 	if not S then
 		return
+	end
+	if S.current then
+		for _, c in ipairs(S.comments) do
+			local buf = c.side == "base" and S.left_buf or S.right_buf
+			if c.path == path_of(S, c.side) and vim.api.nvim_buf_is_valid(buf) then
+				revalidate(S, c, buf)
+			end
+		end
 	end
 	for _, b in ipairs({ S.left_buf, S.right_buf }) do
 		if b and vim.api.nvim_buf_is_valid(b) then
@@ -104,7 +146,7 @@ function M.render_marks()
 	end
 	for _, c in ipairs(S.comments) do
 		local buf = c.side == "base" and S.left_buf or S.right_buf
-		if c.path == path_of(S, c.side) and vim.api.nvim_buf_is_valid(buf) then
+		if c.path == path_of(S, c.side) and not c.stale and vim.api.nvim_buf_is_valid(buf) then
 			local row = math.min(c.end_line, vim.api.nvim_buf_line_count(buf)) - 1
 			pcall(vim.api.nvim_buf_set_extmark, buf, ns, row, 0, {
 				virt_text = { { "  ● " .. first_line(c.body), "DiffReviewComment" } },
@@ -165,7 +207,14 @@ end
 -- 一覧バッファ ---------------------------------------------------------------
 
 local function list_line(c)
-	return ("%s:%d-%d [%s] %s"):format(c.path, c.start_line, c.end_line, c.side == "base" and "前" or "後", first_line(c.body))
+	return ("%s:%d-%d [%s]%s %s"):format(
+		c.path,
+		c.start_line,
+		c.end_line,
+		c.side == "base" and "前" or "後",
+		c.stale and " (位置ずれ)" or "",
+		first_line(c.body)
+	)
 end
 
 function M.refresh_list()
@@ -219,6 +268,9 @@ function M.jump_at_cursor()
 	local c = comment_at_cursor()
 	if not c then
 		return
+	end
+	if c.stale then
+		return vim.notify("diff-review: このコメントは差分の変更で位置を特定できません", vim.log.levels.WARN)
 	end
 	for _, e in ipairs(S.entries) do
 		if e.path == c.path or e.old_path == c.path then

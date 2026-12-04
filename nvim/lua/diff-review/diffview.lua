@@ -143,7 +143,7 @@ end
 --- entry の差分を表示する。
 function M.show(entry)
 	local S = state.get()
-	if not S then
+	if not S or not require(root_name .. ".review").is_open() then
 		return
 	end
 	S.current = entry
@@ -177,7 +177,7 @@ end
 --- 現在表示中の差分を再計算する (base 変更後など)。
 function M.reload()
 	local S = state.get()
-	if not S or not S.current then
+	if not S or not S.current or not require(root_name .. ".review").is_open() then
 		return
 	end
 	for _, e in ipairs(S.entries) do

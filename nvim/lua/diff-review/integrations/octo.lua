@@ -18,20 +18,28 @@ function M.available()
 	if S.base.kind ~= "branch" then
 		return false, "base がブランチ分岐点のときだけ PR に送れます (HEAD 差分はクリップボードのみ)"
 	end
+	if require(root_name .. ".git").is_dirty(S.root) then
+		return false, "未コミットの変更があるため、PR の行番号と一致しません (コミット・push 後に実行してください)"
+	end
 	if not pcall(require, "octo") then
 		return false, "octo.nvim が見つかりません"
 	end
 	return true
 end
 
+--- 現在のブランチの PR に対して開始済み (保留中) の octo レビューを探す。
+--- octo のレビューはタブごとに管理されるため、diff-review のタブとは別タブにあることが多い。
 local function current_review()
 	local ok, reviews = pcall(require, "octo.reviews")
 	if not ok then
 		return nil
 	end
-	local review = reviews.get_current_review()
-	if review and review.id and review.id ~= -1 then
-		return review
+	local branch = require(root_name .. ".git").current_branch(state.get().root)
+	for _, review in pairs(reviews.reviews or {}) do
+		local pr = review.pull_request
+		if review.id and review.id ~= -1 and pr and pr.head_ref_name == branch then
+			return review
+		end
 	end
 	return nil
 end
@@ -48,14 +56,36 @@ function M.send()
 	end
 	local review = current_review()
 	if not review then
-		-- レビューが未開始なら octo に開始させ、準備ができたら再実行してもらう
-		vim.cmd("Octo review start")
-		vim.notify("diff-review: octo のレビュー開始後、もう一度 PR 送信を実行してください")
+		-- octo は現在のタブをレビュー用に作り替えるため、diff-review のタブでは開始しない
+		return err("このブランチの PR の保留中レビューがありません。別タブで :Octo review start してから再実行してください")
+	end
+	local targets, stale = {}, 0
+	for _, c in ipairs(S.comments) do
+		if c.stale then
+			stale = stale + 1
+		else
+			targets[#targets + 1] = c
+		end
+	end
+	if stale > 0 then
+		vim.notify(("diff-review: 位置ずれのコメント %d 件は PR に送りません"):format(stale), vim.log.levels.WARN)
+	end
+	local pr = review.pull_request
+	local choice = vim.fn.confirm(
+		("PR #%s の保留中レビューに %d 件追加します。\nbase「%s」が PR の base と一致していることを確認してください。"):format(
+			tostring(pr.number),
+			#targets,
+			S.base.label
+		),
+		"&Yes\n&No",
+		2
+	)
+	if choice ~= 1 then
 		return
 	end
 	local gh = require("octo.gh")
 	local mutations = require("octo.gh.mutations")
-	local total, sent, failed = #S.comments, 0, 0
+	local total, sent, failed = #targets, 0, 0
 	local function finish()
 		if sent + failed < total then
 			return
@@ -66,7 +96,7 @@ function M.send()
 		end
 		vim.notify(msg, failed > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
 	end
-	for _, c in ipairs(S.comments) do
+	for _, c in ipairs(targets) do
 		local input = {
 			pullRequestReviewId = review.id,
 			body = c.body,
@@ -99,8 +129,16 @@ function M.send()
 end
 
 function M.submit()
-	if not current_review() then
-		return err("octo のレビューが開始されていません")
+	local review = state.get() and current_review()
+	if not review then
+		return err("このブランチの PR に対する octo のレビューが開始されていません")
+	end
+	-- octo はタブごとにレビューを持つので、そのタブへ移ってから提出する
+	for tab, r in pairs(require("octo.reviews").reviews) do
+		if r == review then
+			vim.api.nvim_set_current_tabpage(tonumber(tab))
+			break
+		end
 	end
 	require("octo.reviews").submit_review()
 end

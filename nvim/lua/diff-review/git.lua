@@ -106,6 +106,10 @@ local function split_lines(text)
 	if lines[#lines] == "" then
 		lines[#lines] = nil
 	end
+	-- CRLF ファイルで左右の改行処理が食い違わないよう、行末の CR は両側で落とす
+	for i, l in ipairs(lines) do
+		lines[i] = l:gsub("\r$", "")
+	end
 	return lines
 end
 

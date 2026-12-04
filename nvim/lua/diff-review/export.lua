@@ -51,11 +51,12 @@ end
 
 function M.copy()
 	local S = state.get()
-	if not S or #S.comments == 0 then
+	local comments = S and S.comments or state.orphans
+	if #comments == 0 then
 		vim.notify("コメントがありません", vim.log.levels.WARN)
 		return
 	end
-	local text, n, m = M.format(S.comments)
+	local text, n, m = M.format(comments)
 	vim.fn.setreg("+", text)
 	vim.fn.setreg('"', text)
 	vim.notify(("%d 件・%d 行をコピーしました"):format(n, m))

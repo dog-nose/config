@@ -1,5 +1,5 @@
 -- 1 回のレビューセッションの状態 (メモリ上のみ。閉じたら破棄)。
-local M = { session = nil }
+local M = { session = nil, orphans = {} }
 
 function M.new(root)
 	M.session = {

@@ -16,21 +16,57 @@ local function valid(S)
 	return S ~= nil and S.tab ~= nil and vim.api.nvim_tabpage_is_valid(S.tab)
 end
 
+local function layout_ok(S)
+	for _, w in ipairs({ S.tree_win, S.left_win, S.right_win }) do
+		if not (w and vim.api.nvim_win_is_valid(w)) then
+			return false
+		end
+	end
+	return true
+end
+
+--- セッションを終了する。:tabclose など確認を挟めない経路でコメントが残った場合は退避して知らせる。
+local function end_session(S, close_tab)
+	if state.get() ~= S then
+		return
+	end
+	if #S.comments > 0 then
+		state.orphans = vim.deepcopy(S.comments)
+		notify(("コメント %d 件を保持しています (:DiffReview copy でコピー可)"):format(#S.comments), vim.log.levels.WARN)
+	end
+	if close_tab and valid(S) then
+		if #vim.api.nvim_list_tabpages() == 1 then
+			vim.cmd("tabnew")
+		end
+		pcall(vim.cmd, vim.api.nvim_tabpage_get_number(S.tab) .. "tabclose")
+	end
+	state.reset()
+end
+
+--- 開いているセッションがあれば true。ウィンドウが失われていたら終了扱いにする。
 function M.is_open()
 	local S = state.get()
-	if S and not valid(S) then
-		state.reset()
+	if not S then
 		return false
 	end
-	return S ~= nil
+	if not valid(S) then
+		end_session(S, false)
+		return false
+	end
+	if not layout_ok(S) then
+		notify("レイアウトが崩れたためレビューを終了しました", vim.log.levels.WARN)
+		end_session(S, true)
+		return false
+	end
+	return true
 end
 
 --- 変更ファイル一覧と差分を base に合わせて再計算する。
 function M.refresh()
-	local S = state.get()
-	if not S then
+	if not M.is_open() then
 		return
 	end
+	local S = state.get()
 	S.entries = git.changed_files(S.root, S.base.ref)
 	tree().render()
 	diffview().reload()
@@ -66,6 +102,7 @@ function M.open()
 		return notify("git リポジトリではありません", vim.log.levels.ERROR)
 	end
 	local S = state.new(root)
+	state.orphans = {}
 	diffview().create_layout()
 	M.refresh()
 	if not git.is_dirty(root) then
@@ -77,7 +114,7 @@ function M.open()
 		group = aug,
 		callback = function()
 			if state.get() == S and not vim.api.nvim_tabpage_is_valid(S.tab) then
-				state.reset()
+				end_session(S, false)
 			end
 		end,
 	})
@@ -112,13 +149,8 @@ function M.close()
 			return false
 		end
 	end
-	if valid(S) then
-		if #vim.api.nvim_list_tabpages() == 1 then
-			vim.cmd("tabnew")
-		end
-		vim.cmd(vim.api.nvim_tabpage_get_number(S.tab) .. "tabclose")
-	end
-	state.reset()
+	S.comments = {} -- 破棄を確認済み
+	end_session(S, true)
 	return true
 end
 
@@ -133,7 +165,7 @@ end
 --- base をローカルブランチから選び直す (merge-base を基準にする)。
 function M.select_base()
 	local S = state.get()
-	if not S then
+	if not S or not M.is_open() then
 		return notify("レビューが開かれていません", vim.log.levels.WARN)
 	end
 	local items = { { label = "HEAD (未コミットの変更)", kind = "head" } }
