@@ -90,7 +90,7 @@ setopt hist_ignore_space
 zle -N my-source-file-selection
 zle -N my-history-selection
 bindkey '^r' history-incremental-search-backward
-bindkey '\e[91;5u' my-source-file-selection
+bindkey '^]' my-source-file-selection
 bindkey '^R' my-history-selection
 
 function my-history-selection() {
