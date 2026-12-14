@@ -10,14 +10,18 @@ local subcommands = {
 	open = function() require(root_name .. ".review").open() end,
 	close = function() require(root_name .. ".review").close() end,
 	base = function() require(root_name .. ".review").select_base() end,
+	pin = function() require(root_name .. ".review").pin() end,
+	unpin = function() require(root_name .. ".review").unpin() end,
+	toggleCheck = function() require(root_name .. ".tree").toggle_check_current() end,
 	refresh = function() require(root_name .. ".review").refresh() end,
 	comments = function() require(root_name .. ".comments").open_list() end,
 	copy = function() require(root_name .. ".export").copy() end,
+	clear = function() require(root_name .. ".comments").clear_all() end,
 	pr = function() require(root_name .. ".integrations.octo").send() end,
 	["pr-submit"] = function() require(root_name .. ".integrations.octo").submit() end,
 }
 
-local order = { "toggle", "open", "close", "base", "refresh", "comments", "copy", "pr", "pr-submit" }
+local order = { "toggle", "open", "close", "base", "pin", "unpin", "toggleCheck", "refresh", "comments", "copy", "clear", "pr", "pr-submit" }
 
 function M.setup(opts)
 	config.setup(opts)

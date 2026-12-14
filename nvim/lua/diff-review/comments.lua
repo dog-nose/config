@@ -163,6 +163,7 @@ function M.render_marks()
 	if not S then
 		return
 	end
+	require(root_name .. ".tree").render() -- ツリーのコメント件数を更新
 	M.revalidate_all()
 	for _, b in ipairs({ S.left_buf, S.right_buf }) do
 		if b and vim.api.nvim_buf_is_valid(b) then
@@ -229,6 +230,13 @@ function M.attach_keys(buf)
 		vim.keymap.set("n", k.close, function()
 			require(root_name .. ".review").close()
 		end, { buffer = buf, nowait = true, desc = "diff-review: 閉じる" })
+	end
+	for lhs, delta in pairs({ [k.next_file or ""] = 1, [k.prev_file or ""] = -1 }) do
+		if lhs ~= "" then
+			vim.keymap.set("n", lhs, function()
+				require(root_name .. ".tree").jump(delta)
+			end, { buffer = buf, nowait = true, desc = ("diff-review: %sのファイル"):format(delta > 0 and "次" or "前") })
+		end
 	end
 	if k.tree and k.tree ~= "" then
 		vim.keymap.set("n", k.tree, function()
@@ -299,6 +307,28 @@ function M.delete_at_cursor()
 	end
 end
 
+--- コメントを全件削除する (確認あり)。セッションが無ければ退避中のコメントを消す。
+function M.clear_all()
+	local S = state.get()
+	local list = S and S.comments or state.orphans
+	if #list == 0 then
+		return vim.notify("diff-review: 削除するコメントはありません")
+	end
+	local n = #list
+	if vim.fn.confirm(("コメント %d 件をすべて削除しますか?"):format(n), "&Yes\n&No", 2) ~= 1 then
+		return
+	end
+	if S then
+		S.comments = {}
+		S.next_id = 1
+		M.render_marks()
+		M.refresh_list() -- 差分を開いていないと render_marks は一覧を更新しない
+	else
+		state.orphans = {}
+	end
+	vim.notify(("diff-review: コメント %d 件を削除しました"):format(n))
+end
+
 function M.jump_at_cursor()
 	local S = state.get()
 	local c = comment_at_cursor()
@@ -337,6 +367,7 @@ function M.open_list()
 	end
 	vim.api.nvim_set_current_win(S.right_win)
 	vim.cmd("botright 10split")
+	vim.wo.winfixbuf = false -- 差分ウィンドウから引き継いだ winfixbuf を外す
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].buftype = "nofile"
@@ -362,6 +393,7 @@ function M.open_list()
 	end
 	map(k.edit, M.edit_at_cursor, "コメント編集")
 	map(k.delete, M.delete_at_cursor, "コメント削除")
+	map(k.clear, M.clear_all, "コメントを全削除")
 	map(k.jump, M.jump_at_cursor, "該当箇所へ")
 	map(k.copy, function()
 		require(root_name .. ".export").copy()

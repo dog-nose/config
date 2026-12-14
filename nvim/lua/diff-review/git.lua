@@ -56,6 +56,35 @@ function M.local_branches(root)
 	return res
 end
 
+---@class DiffReviewBranch
+---@field ref string      refname:short (例: main, origin/main)
+---@field remote boolean
+---@field date string     最終コミットの相対日時
+---@field subject string  最終コミットの件名
+
+--- base 候補のブランチ一覧。ローカル → リモートの順で、それぞれ最終コミットが新しい順。
+--- リモートの HEAD シンボリック参照 (origin/HEAD) は除く。
+---@return DiffReviewBranch[]
+function M.branch_candidates(root)
+	local out = M.run({
+		"for-each-ref",
+		"--sort=-committerdate",
+		"--format=%(refname)%1f%(refname:short)%1f%(committerdate:relative)%1f%(subject)",
+		"refs/heads",
+		"refs/remotes",
+	}, root)
+	local locals, remotes = {}, {}
+	for _, line in ipairs(vim.split(out or "", "\n", { plain = true, trimempty = true })) do
+		local full, short, date, subject = unpack(vim.split(line, "\31", { plain = true }))
+		if full and not full:match("/HEAD$") then
+			local remote = vim.startswith(full, "refs/remotes/")
+			local b = { ref = short, remote = remote, date = date or "", subject = subject or "" }
+			table.insert(remote and remotes or locals, b)
+		end
+	end
+	return vim.list_extend(locals, remotes)
+end
+
 ---@class DiffReviewEntry
 ---@field path string       作業ツリー側のパス
 ---@field old_path string?  rename 元
