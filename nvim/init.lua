@@ -66,6 +66,8 @@ local file_type_settings = {
 	{ pattern = "html", command = "setlocal sw=4 sts=4 ts=4 et colorcolumn=80" },
 	{ pattern = "php", command = "setlocal sw=4 sts=4 ts=4 et colorcolumn=120" },
 	{ pattern = "sql", command = "setlocal sw=2 sts=2 ts=2 et colorcolumn=80" },
+	-- markview は wrap 時に表やコードブロックを簡易表示に落とすため、markdown は折り返さない
+	{ pattern = "markdown", command = "setlocal nowrap" },
 }
 for _, setting in ipairs(file_type_settings) do
 	autocmd("FileType", setting)
